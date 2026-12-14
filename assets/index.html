@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Code Diagram Engine — Python &amp; SQL</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Unified macOS-style Translucent Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+              <rect x="8.5" y="16" width="7" height="5" rx="1.5"></rect>
+              <path d="M6.5 8v3a2 2 0 0 0 2 2h7a2 2 0 0 0 2-2V8"></path>
+              <path d="M12 13v3"></path>
+            </svg>
+          </div>
+          <span class="brand-title">Code Diagram</span>
+          <span class="offline-pill" title="100% deterministic static analysis — no LLM API calls">Local &bull; No LLM</span>
+        </div>
+      </div>
+
+      <!-- Center: Segmented Language Picker & Primary Action -->
+      <div class="topbar-center" id="editor-controls">
+        <div class="segmented" role="group" aria-label="Language">
+          <button type="button" class="seg-btn active" data-lang="auto">Auto</button>
+          <button type="button" class="seg-btn" data-lang="python">Python</button>
+          <button type="button" class="seg-btn" data-lang="sql">SQL</button>
+        </div>
+
+        <select id="dialect-select" class="mac-select hidden" title="SQL Dialect">
+          <option value="">ANSI SQL</option>
+          <option value="postgres">PostgreSQL</option>
+          <option value="mysql">MySQL</option>
+          <option value="sqlite">SQLite</option>
+          <option value="bigquery">BigQuery</option>
+          <option value="snowflake">Snowflake</option>
+          <option value="duckdb">DuckDB</option>
+          <option value="tsql">T-SQL</option>
+        </select>
+
+        <!-- Hidden select kept for compatibility with state/events -->
+        <select id="lang-select" class="hidden" aria-hidden="true">
+          <option value="auto">Auto</option>
+          <option value="python">Python</option>
+          <option value="sql">SQL</option>
+        </select>
+
+        <button id="btn-analyze" class="btn btn-primary" title="Analyze code (Ctrl/Cmd + Enter)">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M8 5v14l11-7z"/>
+          </svg>
+          <span>Explain Code</span>
+        </button>
+      </div>
+
+      <!-- Right: Clean Export & View Actions -->
+      <div class="topbar-right">
+        <div class="export-group">
+          <button id="btn-export-svg" class="btn btn-subtle" title="Download rendered SVG">SVG</button>
+          <button id="btn-export-mermaid" class="btn btn-subtle" title="Copy Mermaid diagram syntax">Mermaid</button>
+          <button id="btn-export-html" class="btn btn-subtle" title="Download standalone interactive HTML">Export HTML</button>
+        </div>
+        <button id="btn-toggle-inspector" class="icon-btn" title="Toggle Inspector panel" aria-label="Toggle Inspector">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+            <line x1="15" y1="3" x2="15" y2="21"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column Rounded Card Workspace -->
+    <main class="workspace" id="workspace">
+      <!-- Left Card: Source Code & Examples -->
+      <section class="card pane-code">
+        <div class="card-header">
+          <div class="card-title-group">
+            <span class="card-title">Code</span>
+            <span id="detected-lang-badge" class="lang-pill">PYTHON</span>
+          </div>
+          <div class="segmented segmented-sm">
+            <button type="button" class="tab-btn active" data-code-mode="edit">Edit</button>
+            <button type="button" class="tab-btn" data-code-mode="sync">Line Sync</button>
+          </div>
+        </div>
+
+        <!-- Quick One-Click Example Strip -->
+        <div class="examples-strip" id="examples-strip">
+          <span class="strip-label">Try:</span>
+          <button type="button" class="example-chip" data-example="py_orders">Py: Orders</button>
+          <button type="button" class="example-chip" data-example="py_class">Py: Class</button>
+          <button type="button" class="example-chip" data-example="py_match">Py: Match</button>
+          <button type="button" class="example-chip" data-example="sql_analytics">SQL: CTE</button>
+          <button type="button" class="example-chip" data-example="sql_union">SQL: Union</button>
+          <button type="button" class="example-chip" data-example="sql_dml">SQL: DML</button>
+        </div>
+
+        <div class="code-container">
+          <textarea id="code-editor" spellcheck="false" placeholder="Paste any Python or SQL snippet here, then press ⌘↵ (or Ctrl+Enter)..."></textarea>
+          <div id="code-viewer" class="code-viewer hidden"></div>
+        </div>
+
+        <!-- Interactive Symbol / Table Highlighter -->
+        <div class="symbols-bar">
+          <div class="symbols-header">
+            <span id="symbols-title">Variables &amp; Symbols</span>
+            <button id="btn-clear-symbol" class="link-btn hidden">Reset</button>
+          </div>
+          <div id="symbols-list" class="symbols-list"></div>
+        </div>
+      </section>
+
+      <!-- Center Card: Interactive Diagram Canvas -->
+      <section class="card pane-diagram">
+        <div class="diagram-header">
+          <div class="diagram-meta">
+            <h2 id="diagram-title">Ready to Explain</h2>
+            <p id="diagram-summary">Paste Python or SQL code on the left to generate an interactive flow diagram.</p>
+          </div>
+          <span id="stats-pill" class="stats-pill">0 nodes</span>
+        </div>
+
+        <!-- Live Walkthrough Narration Banner -->
+        <div class="narration-bar" id="narration-bar">
+          <span id="wt-counter" class="step-badge">Step 0 / 0</span>
+          <span id="wt-caption" class="wt-caption">Click any node or press Play to step through the code.</span>
+        </div>
+
+        <!-- Interactive SVG Canvas -->
+        <div id="canvas-wrap" class="canvas-wrap">
+          <svg id="diagram-svg" class="diagram-svg" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <filter id="node-shadow" x="-10%" y="-10%" width="120%" height="130%">
+                <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0f172a" flood-opacity="0.08" />
+              </filter>
+              <filter id="node-shadow-active" x="-15%" y="-15%" width="130%" height="140%">
+                <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#007aff" flood-opacity="0.22" />
+              </filter>
+              <marker id="arrow-normal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#8e8e93" />
+              </marker>
+              <marker id="arrow-true" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a" />
+              </marker>
+              <marker id="arrow-false" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626" />
+              </marker>
+              <marker id="arrow-loop" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706" />
+              </marker>
+              <marker id="arrow-call" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed" />
+              </marker>
+              <marker id="arrow-data" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7" />
+              </marker>
+              <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#007aff" />
+              </marker>
+            </defs>
+            <g id="viewport">
+              <g id="layer-groups"></g>
+              <g id="layer-edges"></g>
+              <g id="layer-nodes"></g>
+            </g>
+          </svg>
+
+          <!-- Floating macOS Frosted Glass Control Dock -->
+          <div class="floating-dock" role="toolbar" aria-label="Diagram controls">
+            <div class="dock-section">
+              <button id="wt-prev" class="dock-btn" title="Previous step (Left arrow)">&larr;</button>
+              <button id="wt-play" class="dock-btn dock-btn-primary" title="Play/Pause walkthrough">Play</button>
+              <button id="wt-next" class="dock-btn" title="Next step (Right arrow)">&rarr;</button>
+              <button id="wt-reset" class="dock-btn" title="Reset walkthrough">Reset</button>
+            </div>
+            <div class="dock-divider"></div>
+            <div class="dock-section">
+              <button id="btn-zoom-out" class="dock-btn" title="Zoom out (-)">&minus;</button>
+              <span id="zoom-level" class="zoom-label">100%</span>
+              <button id="btn-zoom-in" class="dock-btn" title="Zoom in (+)">+</button>
+              <button id="btn-fit" class="dock-btn" title="Fit diagram to screen (0)">Fit</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Minimal Legend -->
+        <div class="legend-bar" id="legend-bar"></div>
+      </section>
+
+      <!-- Right Card: Node Inspector -->
+      <aside class="card pane-inspector" id="pane-inspector">
+        <div class="card-header">
+          <span class="card-title">Inspector</span>
+          <span id="inspector-subtitle" class="muted-pill">Click a node</span>
+        </div>
+
+        <div id="inspector-body" class="inspector-body">
+          <div class="empty-inspector">
+            <p>Select any node in the diagram to read its plain-English explanation, inspect its code, and trace inputs &amp; outputs.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
