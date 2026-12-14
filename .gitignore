@@ -1,0 +1,19 @@
+# Build & compiled outputs
+/target/
+/code-diagram
+/dist/
+*.o
+*.a
+
+# Editor & OS clutter
+.DS_Store
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Temporary exported diagrams
+/diagram*.html
+/code-diagram*.html
+/code-diagram*.svg
