@@ -886,7 +886,7 @@ impl<'a> PythonCfgBuilder<'a> {
                     }
                 }
                 Stmt::ImportFrom(imp) => {
-                    let level = imp.level.map(|l| usize::from(l.to_u32())).unwrap_or(0);
+                    let level = imp.level.map(|l| l.to_u32() as usize).unwrap_or(0);
                     let dots = ".".repeat(level);
                     let mod_name = imp
                         .module

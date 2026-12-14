@@ -2,10 +2,10 @@
 
 use serde_json::{json, Value};
 use sqlparser::ast::{
-    BinaryOperator, CreateTable, CreateView, Delete, Expr, FromTable, Function, FunctionArg,
-    FunctionArgExpr, FunctionArguments, GroupByExpr, Insert, JoinConstraint, JoinOperator,
-    LimitClause, ObjectName, OrderByKind, Query, Select, SelectItem, SetExpr, SetQuantifier,
-    Statement, TableFactor, TableObject, Update,
+    BinaryOperator, CreateTable, CreateView, Delete, Expr, FromTable, FunctionArg,
+    FunctionArgExpr, FunctionArguments, GroupByExpr, InTarget, Insert, JoinConstraint,
+    JoinOperator, LimitClause, ObjectName, OrderByKind, Query, Select, SelectItem, SetExpr,
+    SetQuantifier, Statement, TableFactor, TableObject, Update,
 };
 use sqlparser::dialect::{
     AnsiDialect, BigQueryDialect, Dialect, DuckDbDialect, GenericDialect, MsSqlDialect,
@@ -167,13 +167,18 @@ fn collect_columns_in_expr(expr: &Expr, out: &mut Vec<String>, seen: &mut HashSe
             collect_columns_in_expr(low, out, seen);
             collect_columns_in_expr(high, out, seen);
         }
-        Expr::InList { expr, list, .. } => {
+        Expr::In { expr, target, .. } => {
             collect_columns_in_expr(expr, out, seen);
-            for item in list {
-                collect_columns_in_expr(item, out, seen);
+            match target {
+                InTarget::List(list) => {
+                    for item in list {
+                        collect_columns_in_expr(item, out, seen);
+                    }
+                }
+                InTarget::Unnest(arr) => collect_columns_in_expr(arr, out, seen),
+                InTarget::Subquery(_) | InTarget::Table { .. } => {}
             }
         }
-        Expr::InSubquery { expr, .. } => collect_columns_in_expr(expr, out, seen),
         Expr::Like { expr, pattern, .. } | Expr::ILike { expr, pattern, .. } => {
             collect_columns_in_expr(expr, out, seen);
             collect_columns_in_expr(pattern, out, seen);
@@ -1318,6 +1323,7 @@ impl<'a> SqlPipelineBuilder<'a> {
         let tbl_name = match &ins.table {
             TableObject::TableName(name) => object_short_name(name),
             TableObject::TableFunction(f) => compact_trunc(&f.to_string(), 40),
+            TableObject::TableQuery(q) => compact_trunc(&q.to_string(), 40),
         };
         let mut details = BTreeMap::new();
         details.insert("tables".into(), json!([tbl_name]));
