@@ -109,9 +109,13 @@ fn run_desktop(args: &[String]) -> Result<(), String> {
     });
 
     println!("Code Diagram Engine desktop window opened ({url})");
-    let _ = launch_desktop_window(&url, "Code Diagram", 1380, 860);
+    let should_exit = launch_desktop_window(&url, "Bifrost — Code Diagram", 1380, 860).unwrap_or(false);
 
-    shutdown.store(true, Ordering::Relaxed);
+    if should_exit {
+        shutdown.store(true, Ordering::Relaxed);
+    } else {
+        println!("Server running at {url} (Press Ctrl+C to stop)");
+    }
     let _ = handle.join();
     Ok(())
 }

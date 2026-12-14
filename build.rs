@@ -6,7 +6,9 @@ fn main() {
     println!("cargo:rerun-if-changed=src/desktop.c");
     println!("cargo:rustc-check-cfg=cfg(has_desktop)");
 
-    if env::var("CODE_DIAGRAM_NO_DESKTOP").is_ok() {
+    if env::var("CODE_DIAGRAM_NO_DESKTOP").is_ok()
+        || env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux")
+    {
         return;
     }
 
