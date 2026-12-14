@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Code Diagram
+Comment=Deterministic Python & SQL Code-to-Interactive-Diagram Engine (Zero LLM API)
+Exec=/home/madhan/Projects/Engine/code-diagram desktop
+Terminal=false
+Categories=Development;Utility;
+Keywords=python;sql;diagram;ast;flowchart;
+StartupNotify=true
