@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            os: ubuntu-latest
+            archive_suffix: linux-x86_64
+            desktop_linux: true
+          - name: linux-x86_64-portable
+            os: ubuntu-latest
+            archive_suffix: linux-x86_64-portable
+            desktop_linux: false
+          - name: windows-x86_64
+            os: windows-latest
+            archive_suffix: windows-x86_64
+            desktop_linux: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Linux GTK4 & WebKitGTK 6.0 headers
+        if: matrix.desktop_linux == true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Run test suite (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if [ "${{ matrix.desktop_linux }}" = "false" ]; then
+            CODE_DIAGRAM_NO_DESKTOP=1 cargo test --locked
+          else
+            cargo test --locked
+          fi
+
+      - name: Run test suite (Windows)
+        if: runner.os == 'Windows'
+        run: cargo test --locked
+
+      - name: Build release binary (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if [ "${{ matrix.desktop_linux }}" = "false" ]; then
+            CODE_DIAGRAM_NO_DESKTOP=1 cargo build --release --locked
+          else
+            cargo build --release --locked
+          fi
+          ls -lh target/release/code-diagram
+
+      - name: Build release binary (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --release --locked
+          Get-Item target\release\code-diagram.exe | Select-Object Name, Length
+
+      - name: Package Linux tarball
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          PKG_DIR="bifrost-${TAG}-${{ matrix.archive_suffix }}"
+          mkdir -p "dist/${PKG_DIR}"
+          cp target/release/code-diagram "dist/${PKG_DIR}/"
+          cp README.md LICENSE "dist/${PKG_DIR}/"
+          if [ "${{ matrix.desktop_linux }}" = "true" ]; then
+            cp code-diagram.desktop "dist/${PKG_DIR}/"
+          fi
+          tar -C dist -czf "dist/${PKG_DIR}.tar.gz" "${PKG_DIR}"
+          rm -rf "dist/${PKG_DIR}"
+          ls -lh "dist/${PKG_DIR}.tar.gz"
+
+      - name: Package Windows zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") {
+            $tag = "${{ github.event.inputs.tag }}"
+          }
+          $pkgDir = "bifrost-$tag-${{ matrix.archive_suffix }}"
+          New-Item -ItemType Directory -Force -Path "dist\$pkgDir" | Out-Null
+          Copy-Item "target\release\code-diagram.exe" "dist\$pkgDir\"
+          Copy-Item "README.md", "LICENSE" "dist\$pkgDir\"
+          Compress-Archive -Path "dist\$pkgDir" -DestinationPath "dist\$pkgDir.zip" -Force
+          Remove-Item -Recurse -Force "dist\$pkgDir"
+          Get-Item "dist\$pkgDir.zip" | Select-Object Name, Length
+
+      - name: Upload packaged artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pkg-${{ matrix.archive_suffix }}
+          path: dist/*
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all packaged artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256 checksums
+        run: |
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+
+          NOTES=$(cat <<EOF
+          ## Bifrost ${TAG} — Deterministic Python & SQL Code-to-Interactive-Diagram Engine
+
+          Zero LLM API calls. Zero Python/Node/Electron runtime dependencies. Single ~4 MB native executable.
+
+          ### Downloads
+          - **Linux Desktop (`linux-x86_64.tar.gz`)**: Native GTK4 + WebKitGTK 6.0 window, embedded web UI (`http://127.0.0.1:6015`), and CLI (`analyze` / `serve`).
+          - **Linux Portable (`linux-x86_64-portable.tar.gz`)**: Zero GTK/WebKit dependency build for minimal distros and headless servers.
+          - **Windows (`windows-x86_64.zip`)**: Native `code-diagram.exe` — double-click launches a frameless standalone app window (Edge/Chrome `--app=` with default browser fallback), plus CLI (`analyze` / `serve`).
+          - **Checksums (`SHA256SUMS.txt`)**: SHA-256 verification hashes for all release archives.
+
+          ### Highlights
+          - Full Python 3.11+ AST control-flow, call-graph, and variable read/write analysis (\`rustpython-parser\`).
+          - Multi-dialect SQL logical execution pipeline (\`sqlparser\` — ANSI, PostgreSQL, MySQL, SQLite, BigQuery, Snowflake, DuckDB, T-SQL).
+          - Interactive monochrome light UI with pan/zoom, bidirectional line sync, variable/table highlighter, step-by-step walkthrough, and offline HTML / SVG / Mermaid exports.
+          EOF
+          )
+
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --repo "${{ github.repository }}" --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --repo "${{ github.repository }}" \
+              --title "Bifrost ${TAG}" \
+              --notes "$NOTES"
+          fi
